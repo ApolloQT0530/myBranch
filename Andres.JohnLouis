@@ -1,0 +1,55 @@
+import json
+import os
+import sys
+from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+API_URL = "https://api.recruitment.shq.nz"
+
+def get(path, api_key):
+    url = f"{API_URL}{path}?{urlencode({'api_key': api_key})}"
+    with urlopen(url, timeout=10) as response:
+        return json.load(response)
+
+def find_zone_ids(data):
+    """Yield the ID of every entry found under a 'zones' key."""
+    if isinstance(data, dict):
+        for key, value in data.items():
+            if key == "zones" and isinstance(value, list):
+                for zone in value:
+                    if isinstance(zone, dict):
+                        zone_id = zone.get("zone_id", zone.get("id"))
+                    else:
+                        zone_id = zone
+                    if zone_id is not None:
+                        yield zone_id
+            else:
+                yield from find_zone_ids(value)
+    elif isinstance(data, list):
+        for item in data:
+            yield from find_zone_ids(item)
+
+def main():
+    api_key = os.environ.get("SITEHOST_API_KEY")
+    if not api_key:
+        sys.exit("Set the SITEHOST_API_KEY environment variable first.")
+    client_id = sys.argv[1] if len(sys.argv) > 1 else "100"
+
+    try:
+        domains = get(f"/domains/{client_id}", api_key)
+        print(f"Domains for client {client_id}:")
+        print(json.dumps(domains, indent=2))
+
+        zone_ids = list(find_zone_ids(domains))
+        if not zone_ids:
+            print("\nNo zone IDs found in the response.")
+        for zone_id in zone_ids:
+            print(f"\nDNS records for zone {zone_id}:")
+            print(json.dumps(get(f"/zones/{zone_id}", api_key), indent=2))
+    except (URLError, TimeoutError, ValueError) as error:
+        # The URL is left out of the message because it contains the key.
+        sys.exit(f"API request failed: {error}")
+
+if __name__ == "__main__":
+    main()
